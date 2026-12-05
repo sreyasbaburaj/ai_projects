@@ -5,32 +5,49 @@ from huggingface_hub import InferenceClient
 
 import config
 
-MODEL_ID="stabilityai/stable-diffusion-3-medium-diffusers"
+MODEL_ID="Qwen/Qwen4-35B-A3B"
 FILTER_API_URL="https://filters-zeta.vercel.app/api/filter"
 
-ENHANCE_SYS="""
-You are an expert text-to-image prompt enhancer.
 
-Return ONLY the enhanced image prompt.
+ENHANCE_SYS = """
 
-Instructions:
+You are a professional AI image prompt enhancer.
 
-- Preserve the exact subject and meaning of the user's prompt.
+Your task is to improve the user's image description
 
-- Improve visual details, composition, lighting, colors and background.
+by adding visual details.
 
-- Do not introduce new subjects or unrelated concepts.
+RULES:
 
-- Do not add unnecessary descriptions.
+1. Preserve the original meaning and subject.
 
-- Use neutral, clear and visually descriptive language.
+2. Add details about lighting, composition, colors,
 
-- Never add violent, disturbing or unrelated themes.
+camera angle, background, and artistic style.
 
-- Keep the prompt concise and suitable for image generation.
+3. Do not introduce unrelated subjects or concepts.
+
+4. Do not introduce violence, terrorism, weapons,
+
+disturbing imagery, or other unsafe content.
+
+5. Do not add unnecessary negative descriptions.
+
+6. Use simple, clear, positive visual language.
+
+7. Do not interpret ordinary objects as dangerous.
+
+8. Return ONLY the enhanced image prompt.
+
+9. Never add explanations or commentary.
+
+The enhanced prompt must remain faithful to the
+
+user's original description.
+
 """
 
-NEGATIVE="low quality, blurry, distorted, watermark, text, cropped"
+NEGATIVE = "low quality, blurry, distorted, watermark, text, cropped"
 
 img_client=InferenceClient(provider="hf-inference", api_key=config.HF_API_KEY)
 
@@ -50,46 +67,33 @@ def check_prompt_with_filter_api(prompt: str):
     }
 
 def enhance_prompt(raw:str)->str:
-    from hf import generate_response
+    from groq import generate_response
 
     out=generate_response(
         f"{ENHANCE_SYS}\nUserprompt: {raw}",
         temperature=0.3,
         max_tokens=220
     )
+    
+    st.write("Original Prompt:", raw)
+    st.write("Enhanced Prompt:", out)
     return (out or raw).strip()
 
 def gen_image(prompt: str):
-    filter_result=check_prompt_with_filter_api(prompt)
-    if not filter_result.get("ok"):
-        return None, f"Prompt blocked by safety filter. {filter_result.get('reason,Unsaafe prompt')}"
-
     try:
-        return img_client.text_to_image(
-            prompt=prompt,
-            negative_prompt=NEGATIVE,
-            model=MODEL_ID
-        ),None
+        image = img_client.text_to_image(
+
+        prompt=prompt,
+
+        model="black-forest-labs/FLUX.1-schnell"
+
+        )
+
+        return image
 
     except Exception as e:
-        msg=str(e)
-
-        if "negative_prompt" in msg or "unexpected keyword" in msg:
-            try:
-                return img_client.text_to_image(
-                    prompt=prompt,
-                    model=MODEL_ID
-                ), None
-            except Exception as e2:
-                msg=str(e2)
-
-        if any(x in msg for a in ["402","Payment Required", "pre-paid credits"]):
-            return None, "Image bachend requires credit or model not available."
-
-        if "404" in msg or "Not Found" in msg:
-            return None, "Model not served on this provider route(hf-inference)\n"
-
-        return None, "Error during image generation: ",msg
+        st.error(f"Image generation error: {e}")
+        return None
 
 def main():
     st.set_page_config(page_title="Safe AI Image Generator", layout="centered")
@@ -128,13 +132,15 @@ def main():
         st.code(final_prompt)
 
         with st.spinner("Generating image..."):
-            img,err=gen_image(final_prompt)
+            img=gen_image(final_prompt)
 
-        if err:
-            st.error(err)
-            return
+        if img is not None:
 
-        st.image(img,caption="Generated Image", use_container_width=True)
+            st.image(img, use_container_width=True)
+
+        else:
+
+            st.error("Image generation failed. Please try again.")
         st.session_state.generated_image=img
 
     img=st.session_state.get("generated_image")
